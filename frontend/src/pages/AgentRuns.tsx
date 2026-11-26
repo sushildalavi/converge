@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { Link } from "react-router-dom";
-import { BadgeCheck, Bot, PlayCircle, RefreshCcw, Sigma } from "lucide-react";
+import { Bot, PlayCircle, RefreshCcw, Sigma } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../api/client";
 import { AnimatedNumber, FadeUp, SI, Skeleton, Stagger } from "../components/Animated";
@@ -19,7 +19,6 @@ export default function AgentRuns() {
   const { data: provider } = usePolling(providerLoader, 8000);
 
   const latest = runs?.[0];
-  const avgConfidence = runs && runs.length > 0 ? runs.reduce((sum, run) => sum + run.replay_confidence, 0) / runs.length : null;
   const providerLabel = provider?.model ? `${provider.provider} / ${provider.model}` : provider?.provider ?? "fake";
   const providerSource = provider?.source ?? "local";
 

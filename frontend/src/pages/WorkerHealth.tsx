@@ -1,6 +1,6 @@
 import React, { useCallback } from "react";
 import { motion } from "framer-motion";
-import { Server, Activity, Clock } from "lucide-react";
+import { Server } from "lucide-react";
 import { api } from "../api/client";
 import { usePolling } from "../hooks/usePolling";
 import { FadeUp, Stagger, SI, Skeleton } from "../components/Animated";
