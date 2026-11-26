@@ -28,6 +28,8 @@ dist/
 .env.*.local
 !.env.example
 api/.env
+*.pem
+*.key
 
 # os
 .DS_Store
@@ -48,4 +50,13 @@ yarn-error.log*
 # build artifacts
 build/
 out/
+
+# local script output
 benchmarks/
+postmortems/
+postmortem-evaluations/
+backups/
+
+# assistant instruction files
+CLAUDE.md
+AGENTS.md

@@ -1,184 +1,209 @@
 # Converge
 
-Converge is an AI workflow recovery platform built around a strict control plane and evidence-first replay flow.
+Converge ingests workflow events over HTTP, processes them through Redis Streams with Go workers, retries and
+dead-letters failures, and reports whether the system has drained ("converged"). It also stores trace and evaluation
+records for AI agent runs and ships a React console for inspecting all of this.
 
-Target architecture:
+Worker processing is simulated. Each event sleeps for a short time and some event types fail at fixed pseudo-random
+rates, so the retry, dead-letter and recovery paths can be exercised without real downstream services.
 
-- FastAPI control API
-- Redis Streams event queue
-- Go replay workers
-- PostgreSQL claim locking and idempotency state
-- Supabase-backed trace and recovery storage
-- React dashboard deployed on Vercel
-- OpenAI and Gemini judge layer for recovery comparison
-
-## What It Proves
-
-- Events are ingested through FastAPI and written with idempotency protection.
-- Outbox rows close the DB-commit / Redis-publish gap.
-- Go workers claim stream entries, process them, and ack only after database state is committed.
-- Trace, eval, and comparison records are persisted in PostgreSQL, which can be pointed at Supabase in production.
-- Recovery evidence is surfaced in the React dashboard and benchmark artifacts.
-- External judge providers are optional; deterministic local judges remain the default when keys are absent.
-
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-  A[Client / AI agent] --> B[FastAPI control API]
-  B --> C[(PostgreSQL / Supabase)]
-  B --> D[(Transactional outbox)]
-  D --> E[Redis Streams queue]
-  E --> F[Go replay workers]
-  F --> C
-  G[Recovery scanner] --> D
-  H[OpenAI / Gemini judge layer] --> C
-  I[React dashboard on Vercel] --> B
+  client[Client] --> api[FastAPI control plane]
+  api --> pg[(PostgreSQL)]
+  api -->|XADD| incoming[Redis stream: events:incoming]
+  incoming --> workers[Go workers]
+  workers --> pg
+  workers -->|delayed retry| zset[Redis sorted set]
+  zset -->|due| retry[Redis stream: events:retry]
+  retry --> workers
+  console[React console] --> api
 ```
 
-## Local Setup
+1. `POST /api/events` deduplicates on `(application_name, idempotency_key)` and writes the event and an outbox row in
+   one transaction.
+2. After the commit, the API publishes the event ID to `events:incoming`. If publishing fails the request still
+   succeeds; the event can be republished by submitting it again or by calling `POST /api/events/outbox/recover`.
+3. A worker locks the row (`SELECT ... FOR UPDATE`), marks it `processing`, runs the simulated work, writes the
+   attempt and new status in a transaction, and only then acknowledges the stream message.
+4. A failed attempt is retried after 0, 10 and 30 seconds. When `max_attempts` (default 4) is reached the event is
+   written to `dead_letters`.
+5. Every five seconds workers reclaim idle pending messages with `XAUTOCLAIM`. A message whose event is still marked
+   `processing` stays pending until that claim is 60 seconds old, then another worker takes it over.
+6. `POST /api/deadletters/{id}/replay` requeues a dead-lettered event. The attempt count is kept.
+7. `GET /api/convergence` reports `converged` when there are no pending stream entries, no events that are received,
+   queued, processing or retrying, no worker pointing at a missing event, and no event with two successful attempts.
+   Dead letters do not block convergence.
+
+## Running locally
+
+Requires Docker with Compose.
 
 ```bash
 docker compose up --build -d
 ```
 
-Ports:
+This starts PostgreSQL, Redis, the API (which applies database migrations on start) and two workers.
 
-- API: `http://127.0.0.1:8101`
-- API docs: `http://127.0.0.1:8101/docs`
-- Health: `http://127.0.0.1:8101/health`
-- Frontend: `http://localhost:5171`
+| Service | Address |
+| --- | --- |
+| API | http://127.0.0.1:8101 |
+| API docs | http://127.0.0.1:8101/docs |
+| PostgreSQL | 127.0.0.1:15432 |
+| Redis | 127.0.0.1:16379 |
 
-## Environment
-
-Backend:
-
-- `DATABASE_URL` points to PostgreSQL or Supabase Postgres
-- `REDIS_URL` points to Redis Streams
-- `JUDGE_PROVIDER` defaults to `auto`
-- `OPENAI_API_KEY` enables the OpenAI judge provider
-- `GEMINI_API_KEY` enables the Gemini judge provider
-- `OPENAI_JUDGE_MODEL` defaults to `gpt-4o-mini`
-- `GEMINI_JUDGE_MODEL` defaults to `gemini-1.5-flash`
-
-Frontend:
-
-- `VITE_API_BASE_URL` should be set on Vercel for production
-- leave `VITE_API_BASE_URL` blank for local proxying
-- `frontend/vercel.json` rewrites client routes to `index.html`
-
-## Console Routes
-
-- `/` landing page
-- `/app` recovery console
-- `/app/workers` worker health and claim state
-- `/app/streams` Redis backlog and retry pressure
-- `/app/replay` DLQ inspection and replay
-- `/app/convergence` convergence verification
-- `/app/benchmarks` benchmark explorer
-- `/app/ai-runs` agent run dashboard
-- `/app/ai-runs/:agentRunId` trace viewer
-- `/app/ai-runs/:agentRunId/compare` trace comparison
-- `/app/ai-evals` eval results
-- `/app/architecture` system architecture
-
-## Checked-In Evidence
-
-The repo keeps machine-readable benchmark and chaos artifacts under `benchmarks/` as JSON only.
-
-| Artifact | Status | Submitted | DLQ | Pending after recovery | Recovery time | Throughput |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `benchmarks/benchmark_replay_20260702T213707Z.json` | converged | 1000 | 0 | 0 | 9.10s | 109.57 events/sec |
-| `benchmarks/chaos_replay_20260701T223433Z.json` | converged | 10 | 0 | 0 | 3.82s | 2.62 events/sec |
-
-The UI reads these JSON artifacts directly. Markdown benchmark/postmortem outputs have been removed from the repository.
-
-## AI Workflow Model
-
-Relevant trace and evaluation fields:
-
-- `agent_run_id`
-- `step_id`
-- `parent_step_id`
-- `tool_name`
-- `model_name`
-- `provider_name`
-- `prompt_hash`
-- `system_prompt_hash`
-- `input_tokens`
-- `output_tokens`
-- `retry_reason`
-- `trace_status`
-- `evaluation_status`
-- `replay_confidence`
-- `original_output_hash`
-- `replayed_output_hash`
-- `tool_call_args_hash`
-- `tool_call_result_hash`
-- `structured_output_valid`
-- `failure_category`
-
-## Recovery Lifecycle
-
-1. The API accepts a workflow event or AI step.
-2. The event and outbox row are written in PostgreSQL in one transaction.
-3. Redis Streams receives the event, or the outbox recovery path republishes it later.
-4. Go workers claim the stream message and write claim / attempt state to the database.
-5. Pending entries are reclaimed by the worker janitor.
-6. DLQ items can be replayed by an operator.
-7. Trace comparison and judge-backed evaluation run against original and replayed outputs.
-8. Convergence is reported only when database, Redis, and worker state are clean.
-
-## Judge Lifecycle
-
-- Deterministic exact-match, schema, rubric, and fake-LLM judges are available locally.
-- OpenAI and Gemini judges are enabled only when their API keys are present.
-- The provider endpoint reports the active provider, model, and whether the source is local or external.
-- The dashboard shows provider fallback and trace comparison output alongside the replay confidence score.
-
-## Commands
-
-Backend:
-
-```bash
-pytest -q api/app/tests/test_ai_ops.py
-pytest -q api/app/tests/test_event_ingestion.py api/app/tests/test_replay.py api/app/tests/test_convergence.py
-python -m compileall api/app scripts
-```
-
-Frontend:
+The console is not part of the base Compose file. Run it with Node 20:
 
 ```bash
 cd frontend
-npm run build
+npm ci
+npm run dev      # http://localhost:5171, proxies /api to port 8101
 ```
 
-Go worker:
+Generate some traffic, then check the result:
 
 ```bash
-cd worker
-go test ./...
+curl -X POST "http://127.0.0.1:8101/api/demo/generate-workload?count=10"
+curl http://127.0.0.1:8101/api/convergence
 ```
 
-Compose validation:
+The API limits each client to 60 write requests per minute. Each demo workflow sends five events through the API, so
+raise the limit for larger runs:
 
 ```bash
-docker compose config
+RATE_LIMIT_WRITE_PER_MIN=10000 docker compose up -d
 ```
 
-Benchmark and chaos:
+`make down` runs `docker compose down -v`, which also deletes the database and Redis volumes.
+
+## Console
+
+| Route | Content |
+| --- | --- |
+| `/` | Overview page |
+| `/app` | Metrics, convergence state, recovery postmortem, recent workflows |
+| `/app/workers` | Worker heartbeats |
+| `/app/streams` | Stream depth, pending entries, retry queue |
+| `/app/replay` | Dead letters and replay |
+| `/app/convergence` | Convergence report |
+| `/app/workflows/:wfId` | Per-workflow event and attempt timeline |
+| `/app/ai-runs` | Agent runs, with step and comparison views per run |
+| `/app/ai-evals` | Evaluation results |
+| `/app/architecture` | Component summary |
+
+## API
+
+The full schema is at `/docs` (disabled when `ENVIRONMENT=production`).
+
+| Area | Endpoints |
+| --- | --- |
+| Events | `POST /api/events`, `GET /api/events/recent`, `GET /api/events/{id}`, `POST /api/events/outbox/recover` |
+| Workflows | `GET /api/workflows`, `GET /api/workflows/{id}`, `GET /api/workflows/{id}/timeline` |
+| Recovery | `GET /api/convergence`, `GET /api/deadletters`, `POST /api/deadletters/{id}/replay` |
+| Operations | `GET /api/metrics`, `GET /api/workers`, `GET /api/insights/{services,errors,latency-histogram,event-types,throughput}` |
+| Analysis | `GET /api/ai/{anomalies,retry-recommendations}`, `GET /api/ai/root-cause/{workflow_id}`, `POST /api/ai/recovery-postmortem`, `POST /api/incidents/{workflow_id}/summarize` |
+| Agent traces | `GET /api/ai/agent-runs`, `GET /api/ai/agent-runs/{id}`, `GET /api/ai/evals`, `GET /api/ai/traces/compare/{id}`, `GET /api/ai/providers/status` |
+| Demo data | `POST /api/demo/generate-workload`, `POST /api/demo/generate-ai-workload` |
+| Health | `GET /health`, `/health/live`, `/health/ready`, `/health/backend`, `/health/backend/stats` |
+
+## Configuration
+
+`api/.env.example` lists the API settings; the API reads `api/.env` when run outside Docker. The Compose file passes
+only `DATABASE_URL`, `REDIS_URL` and `RATE_LIMIT_WRITE_PER_MIN` to the API container, so add other variables to
+`docker-compose.yml` or an override file.
+
+| Variable | Used by | Default | Purpose |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | API, workers | local Compose database | PostgreSQL connection |
+| `REDIS_URL` / `REDIS_ADDR` | API / workers | local Compose Redis | Redis connection |
+| `ENVIRONMENT` | API | `development` | `production` enforces API keys and disables `/docs` |
+| `API_KEYS` | API | empty | Comma-separated keys checked on `X-API-Key` in production |
+| `CORS_ORIGINS` | API | `http://localhost:5171` | Allowed browser origins |
+| `RATE_LIMIT_WRITE_PER_MIN`, `RATE_LIMIT_READ_PER_MIN` | API | 60, 600 | Per-client limits |
+| `WORKER_NAME` | workers | derived from hostname | Consumer name |
+| `WORKER_HEARTBEAT_INTERVAL`, `WORKER_XREADGROUP_COUNT`, `WORKER_XREADGROUP_BLOCK_MS` | workers | 5, 10, 5000 | Worker tuning |
+| `VITE_API_BASE_URL` | console build | empty | API origin when the console is hosted separately |
+
+`frontend/vercel.json` rewrites client routes to `index.html` for static hosting.
+
+## AI features
+
+All of these are optional and work without API keys.
+
+- Agent runs, steps, evaluations and trace comparisons are currently created only by the demo seeding endpoint.
+  There is no ingestion path that builds an agent run from submitted events. Some seeded events are left in
+  `retrying` with nothing queued for them, so convergence stays `recovering` after seeding.
+- Evaluators are deterministic: exact match, a required-field and type check, and a fake judge whose score is derived
+  from a hash of its input.
+- With `OPENAI_API_KEY` or `GEMINI_API_KEY` set, the judge calls that provider but does not parse the reply: it
+  records a fixed `pass` with score 0.9. Treat external judge results as a connectivity stub, not an evaluation.
+- Incident summaries and root-cause text are templates unless `ANTHROPIC_API_KEY` is set, in which case Claude is
+  called.
+- The recovery postmortem is a LangGraph pipeline that classifies recovery from convergence, workflow and artifact
+  evidence. It is rule-based by default (`AI_PROVIDER=disabled`); `AI_PROVIDER=ollama` drafts the text with a local
+  model and falls back to the rules on failure.
+
+## Event backend (experimental)
+
+`event_backend/` is a small Go service with an append-only write-ahead log and `/append`, `/read`, `/commit`,
+`/health` and `/stats` endpoints.
 
 ```bash
-python scripts/benchmark_replay.py --events 1000 --workers 2 --mode generic
-python scripts/benchmark_replay.py --events 1000 --workers 2 --mode ai-agent --eval-enabled --trace-comparison-enabled
-python scripts/chaos_replay.py --events 10 --workers 2 --kill-delay 2
+docker compose -f docker-compose.yml -f docker-compose.event-backend.yml up --build -d
 ```
 
-Generated benchmark and postmortem commands now emit JSON artifacts only.
+In this mode the API appends events to the log instead of Redis. No worker consumes the log yet, so events stay
+`queued`.
 
-## Notes
+## Tests
 
-- Legacy markdown documentation has been removed everywhere except this README.
-- The repo still supports local Docker Compose development.
-- Supabase is the intended managed Postgres target for production trace and recovery state.
-- Vercel is the intended deployment target for the React dashboard.
+The API tests need the Compose database and Redis running:
+
+```bash
+docker compose up -d postgres redis
+cd api
+pip install -r requirements.txt          # Python 3.11
+pytest app/tests --ignore=app/tests/test_smoke_e2e.py
+cd ..
+pytest tests
+```
+
+`api/app/tests/test_smoke_e2e.py` runs against the full stack.
+
+```bash
+cd worker && go test ./...
+cd event_backend && go test ./...
+cd frontend && npm run typecheck && npm run build
+```
+
+## Scripts
+
+| Script | Purpose |
+| --- | --- |
+| `scripts/smoke.sh` | Recreates the stack (deletes volumes), generates traffic, replays a dead letter, runs tests |
+| `scripts/load_test.py` | Ingestion and end-to-end latency against a running stack |
+| `scripts/benchmark_replay.py`, `scripts/chaos_replay.py` | Replay and worker-interruption runs (see limitations) |
+| `scripts/benchmark_event_backend.py` | Append and read timing for the event backend |
+| `scripts/generate_postmortem.py`, `scripts/evaluate_postmortem.py` | Postmortem generation and fixed-case evaluation |
+| `scripts/backupDb.sh`, `scripts/restoreDb.sh`, `scripts/checkState.sh` | Database dump and restore, queue and status inspection |
+
+Script output goes to local directories as JSON. No benchmark results are checked in.
+
+## Limitations
+
+- `benchmark_replay.py` and `chaos_replay.py` poll `POST /api/events/status`, which the API does not implement. They
+  report every event as timed out, so their completion and latency figures are not usable.
+- The outbox is not drained automatically, and a successful direct publish does not mark its row, so the recovery
+  endpoint republishes rows that were already delivered. Workers skip events that have finished.
+- A worker that stops after committing a retry but before scheduling it in Redis leaves the event in `retrying`.
+- `stream_backlog` counts stream length, including entries that have been acknowledged.
+- API keys are enforced only in production, and only on event ingestion, outbox recovery, dead-letter replay and the
+  demo endpoints. The incident summary and postmortem endpoints are unauthenticated, and the postmortem endpoint
+  reads any `artifact_paths` the caller supplies from the server's filesystem. Do not expose the API publicly.
+- Rate limiting trusts `X-Forwarded-For` and allows requests if Redis is unavailable.
+- `docker-compose.prod.yml` is incomplete: it starts two API replicas on one fixed host port, does not pass API keys,
+  and its console image does not proxy `/api`.
+- `api/app/workers/` still contains an earlier Python worker that Compose does not run.
+- `alembic check` reports index differences between the models and the migrations.
