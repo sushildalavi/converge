@@ -263,6 +263,7 @@ async def run_benchmark(args: argparse.Namespace) -> dict[str, Any] | None:
 
     return {
         "status": "measured",
+        "mode": args.mode,
         "events": args.events,
         "workers": len(workers) if isinstance(workers, list) else args.workers,
         "concurrency": args.concurrency,

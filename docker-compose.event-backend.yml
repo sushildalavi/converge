@@ -17,7 +17,8 @@ services:
       EVENT_BACKEND: event-backend
       EVENT_BACKEND_URL: http://event-backend:9090
     depends_on:
-      - event-backend
+      event-backend:
+        condition: service_started
 
 volumes:
   event-backend-data:

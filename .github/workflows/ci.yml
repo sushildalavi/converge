@@ -15,12 +15,12 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_USER: replayforge
-          POSTGRES_PASSWORD: replayforge
-          POSTGRES_DB: replayforge
+          POSTGRES_USER: converge
+          POSTGRES_PASSWORD: converge
+          POSTGRES_DB: converge
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U replayforge"
+          --health-cmd "pg_isready -U converge"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -56,16 +56,20 @@ jobs:
 
       - name: Run migrations
         env:
-          DATABASE_URL: postgresql://replayforge:replayforge@127.0.0.1:5432/replayforge
+          DATABASE_URL: postgresql://converge:converge@127.0.0.1:5432/converge
         run: alembic upgrade head
 
       - name: Run tests
         env:
-          DATABASE_URL: postgresql://replayforge:replayforge@127.0.0.1:5432/replayforge
-          TEST_ADMIN_DATABASE_URL: postgresql://replayforge:replayforge@127.0.0.1:5432/replayforge
+          DATABASE_URL: postgresql://converge:converge@127.0.0.1:5432/converge
+          TEST_ADMIN_DATABASE_URL: postgresql://converge:converge@127.0.0.1:5432/converge
           REDIS_URL: redis://127.0.0.1:6379/0
           LOG_FORMAT: text
         run: pytest app/tests/ -v --ignore=app/tests/test_smoke_e2e.py
+
+      - name: Run script tests
+        working-directory: .
+        run: pytest tests/ -q
 
       - name: Check script syntax
         run: python -m py_compile ../scripts/replay_harness.py ../scripts/benchmark_replay.py ../scripts/chaos_replay.py
@@ -113,10 +117,27 @@ jobs:
       - name: Run worker tests
         run: go test ./...
 
+  event-backend:
+    name: Event backend unit tests
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: event_backend
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - name: Run event backend tests
+        run: go test ./...
+
   docker-build:
     name: Docker build (smoke)
     runs-on: ubuntu-latest
-    needs: [backend, frontend, worker]
+    needs: [backend, frontend, worker, event-backend]
     steps:
       - uses: actions/checkout@v4
       - name: Validate build contexts
@@ -124,6 +145,6 @@ jobs:
           test -f api/Dockerfile
           test -f frontend/Dockerfile
       - name: Build backend image
-        run: docker build -t replayforge-backend:ci ./api
+        run: docker build -t converge-api:ci ./api
       - name: Build frontend image
-        run: docker build -t replayforge-frontend:ci --target production ./frontend
+        run: docker build -t converge-frontend:ci --target production ./frontend

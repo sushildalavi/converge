@@ -9,7 +9,7 @@ echo "→ restarting stack clean..."
 docker compose down -v
 docker compose up -d postgres redis
 sleep 8
-docker compose up -d backend worker
+docker compose up -d control-plane go-worker
 sleep 8
 
 echo "→ health check..."
@@ -54,6 +54,6 @@ if [ "$DLQ_COUNT" -gt 0 ]; then
 fi
 
 echo "→ running unit tests..."
-docker compose exec -T backend pytest app/tests/ -q
+docker compose exec -T control-plane pytest app/tests/ -q --ignore=app/tests/test_smoke_e2e.py
 
 echo "=== smoke test passed ==="

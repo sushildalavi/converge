@@ -5,7 +5,7 @@ from datetime import timezone
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -92,11 +92,16 @@ def recover_outbox(db: DbDep, _auth: RequireKey = None) -> dict[str, int]:
 
 @demo_router.post("/api/demo/generate-workload")
 def generate_workload(
+    request: Request,
     count: int = Query(default=10, ge=1, le=500),
     _auth: RequireKey = None,
 ) -> dict:
     from app.demo.workload_generator import generate_workload as _gen
-    result = _gen(n=count, base_url="http://localhost:8101")
+    # The generator posts back to this process, so use the port it is listening on
+    # (8000 inside the container, whatever uvicorn was given elsewhere).
+    server = request.scope.get("server")
+    port = server[1] if server else 8000
+    result = _gen(n=count, base_url=f"http://127.0.0.1:{port}")
     return result
 
 

@@ -13,8 +13,9 @@ from app.core.ai_ops import (
     select_judge_provider,
 )
 from app.database import get_db
+from app.demo.ai_workload_generator import seed_ai_workloads
 from app.main import app
-from app.models import EventOutbox
+from app.models import AgentRun, EventOutbox, TraceComparison
 
 
 def _client(db):
@@ -113,3 +114,23 @@ def test_failed_publish_creates_recoverable_outbox_row(db):
     db.refresh(outbox_rows[0])
     assert outbox_rows[0].status == "published"
     assert recovered
+
+
+def test_seed_ai_workloads_persists_runs_and_comparisons(db, monkeypatch):
+    for name in ("JUDGE_PROVIDER", "OPENAI_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+
+    result = seed_ai_workloads(db, runs=2)
+
+    assert result["agent_runs"] == 2
+    assert result["steps"] == 6
+    assert db.query(AgentRun).count() == 2
+    assert db.query(TraceComparison).count() == 2
+
+
+def test_demo_workload_targets_the_serving_port(db):
+    with patch("app.demo.workload_generator.generate_workload", return_value={"workflows": 1}) as generator:
+        response = _client(db).post("/api/demo/generate-workload", params={"count": 1})
+
+    assert response.status_code == 200
+    generator.assert_called_once_with(n=1, base_url="http://127.0.0.1:80")
