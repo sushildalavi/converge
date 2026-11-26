@@ -31,3 +31,15 @@ func TestBoolFlag(t *testing.T) {
 		t.Fatalf("zero should be false")
 	}
 }
+
+func TestCanAckUnclaimed(t *testing.T) {
+	if !canAckUnclaimed(nil) {
+		t.Fatalf("a message for a missing event should be acknowledged")
+	}
+	if !canAckUnclaimed(&eventRecord{Status: "succeeded"}) {
+		t.Fatalf("a message for a finished event should be acknowledged")
+	}
+	if canAckUnclaimed(&eventRecord{Status: "processing"}) {
+		t.Fatalf("a message for an in-progress event must stay pending")
+	}
+}

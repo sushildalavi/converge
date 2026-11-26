@@ -47,9 +47,10 @@ def _fetch_live_snapshot(base_url: str, workflow_id: str) -> dict[str, Any]:
         convergence.raise_for_status()
         snapshot["convergence_snapshot"] = convergence.json()
 
-        workers = client.get(f"{base}/api/workers")
-        workers.raise_for_status()
-        snapshot["worker_snapshot"] = {"workers": workers.json()}
+        snapshot["worker_snapshot"] = {
+            key: snapshot["convergence_snapshot"][key]
+            for key in ("active_workers", "stale_workers", "worker_heartbeat_age_seconds")
+        }
 
         if workflow_id:
             timeline = client.get(f"{base}/api/workflows/{workflow_id}/timeline")

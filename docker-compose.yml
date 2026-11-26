@@ -33,9 +33,13 @@ services:
     environment:
       DATABASE_URL: postgresql://converge_cp:converge_cp_pwd@postgres:5432/converge
       REDIS_URL: redis://redis:6379/0
+      RATE_LIMIT_WRITE_PER_MIN: ${RATE_LIMIT_WRITE_PER_MIN:-60}
     depends_on:
-      - postgres
-      - redis
+      # Migrations run at container start, so Postgres must be accepting connections first.
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
     ports:
       - "8101:8000"
 
@@ -47,6 +51,9 @@ services:
       DATABASE_URL: postgresql://converge_cp:converge_cp_pwd@postgres:5432/converge
       REDIS_ADDR: redis:6379
     depends_on:
+      # The control plane is healthy only after migrations have run; workers need those tables.
+      control-plane:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       redis:

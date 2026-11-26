@@ -15,11 +15,9 @@ const ago = (iso: string | null) => {
 
 export default function Convergence() {
   const convLoader = useCallback(() => api.getConvergence(), []);
-  const metricsLoader = useCallback(() => api.getMetrics(), []);
   const workflowsLoader = useCallback(() => api.listWorkflows(8), []);
 
   const { data: convergence, loading: convergenceLoading, error, refresh } = usePolling(convLoader, 5000);
-  const { data: metrics } = usePolling(metricsLoader, 8000);
   const { data: workflows } = usePolling(workflowsLoader, 6000);
 
   return (

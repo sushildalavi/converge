@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import statistics
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -30,7 +30,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import DeadLetter, Event, EventAttempt
+from app.models import Event, EventAttempt
 
 log = logging.getLogger(__name__)
 
@@ -176,7 +176,6 @@ def recommend_retry_policy(db: Session) -> list[dict[str, Any]]:
             func.sum(case((Event.status == "succeeded", 1), else_=0)).label("ok"),
             func.sum(case((Event.status == "dead_lettered", 1), else_=0)).label("dead"),
             func.avg(Event.attempt_count).label("avg_attempts"),
-            func.max(Event.attempt_count).label("max_attempts_seen"),
         )
         .group_by(Event.event_type)
     ).all()
@@ -189,7 +188,6 @@ def recommend_retry_policy(db: Session) -> list[dict[str, Any]]:
         ok       = int(r.ok or 0)
         dead     = int(r.dead or 0)
         avg_att  = float(r.avg_attempts or 0)
-        max_seen = int(r.max_attempts_seen or 0)
 
         success_rate = ok / total
         dead_rate    = dead / total

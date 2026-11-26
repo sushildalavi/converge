@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import logging
 import signal
-import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings

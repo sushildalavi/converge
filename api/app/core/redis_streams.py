@@ -61,11 +61,6 @@ def due_retry_event_ids() -> list[str]:
     return r.zrangebyscore(RETRY_ZSET, 0, now_ts)
 
 
-def remove_from_retry_zset(event_id: str) -> None:
-    r = get_redis()
-    r.zrem(RETRY_ZSET, event_id)
-
-
 def publish_retry_stream(event_id: str) -> None:
     r = get_redis()
     r.xadd(STREAM_RETRY, {"event_id": event_id}, maxlen=100_000, approximate=True)

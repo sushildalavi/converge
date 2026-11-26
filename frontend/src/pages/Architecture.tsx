@@ -6,9 +6,9 @@ const nodes = [
   "Redis Streams",
   "Go replay workers",
   "PostgreSQL claim locking",
-  "Supabase-backed trace store",
-  "OpenAI / Gemini judge layer",
-  "React dashboard on Vercel",
+  "Trace and eval tables",
+  "Optional OpenAI / Gemini judge",
+  "React dashboard",
 ];
 
 const lifecycle = [
@@ -16,9 +16,9 @@ const lifecycle = [
   "Persist event + outbox row in PostgreSQL in one transaction",
   "Publish to Redis Streams or recover unpublished outbox rows",
   "Claim work in Go workers with database-before-ack ordering",
-  "Write trace, eval, and comparison artifacts to Supabase-backed Postgres",
-  "Compare original vs replayed traces with OpenAI or Gemini judges",
-  "Render confidence, DLQ, and convergence evidence in the Vercel dashboard",
+  "Store trace, eval, and comparison records in PostgreSQL",
+  "Compare original and replayed traces with deterministic checks",
+  "Render confidence, DLQ, and convergence state in the dashboard",
 ];
 
 export default function Architecture() {
@@ -30,7 +30,7 @@ export default function Architecture() {
             <div className="eyebrow">System Architecture</div>
             <h2 className="page-heading">AI workflow recovery platform</h2>
             <p className="page-copy">
-              The stack is organized around trace recovery, replay confidence, Supabase-backed storage, and evidence-backed convergence.
+              The stack is organized around trace recovery, replay confidence, and convergence checks.
             </p>
           </div>
         </div>
@@ -40,7 +40,7 @@ export default function Architecture() {
         <div className="panel-head">
           <div>
             <p className="panel-title">Component map</p>
-            <p className="panel-copy">Core surfaces that support replay, evaluation, and chaos evidence.</p>
+            <p className="panel-copy">Core components behind replay and evaluation.</p>
           </div>
         </div>
         <div className="architecture-grid">
@@ -75,9 +75,9 @@ export default function Architecture() {
             </div>
           </div>
           <div className="stack-list">
-            <div className="note-row">No benchmark claim appears in the UI unless it comes from a checked-in JSON artifact or a freshly generated local run.</div>
-            <div className="note-row">External judges are optional; deterministic fake judges are the default for local tests and offline runs.</div>
-            <div className="note-row">The outbox closes the DB-commit / Redis-publish gap with recovery instead of best-effort logging.</div>
+            <div className="note-row">Worker processing is simulated, including failures, so the recovery paths can be exercised locally.</div>
+            <div className="note-row">External judges are optional; without API keys a deterministic fake judge is used.</div>
+            <div className="note-row">Unpublished outbox rows can be republished with POST /api/events/outbox/recover.</div>
           </div>
         </div>
       </div>

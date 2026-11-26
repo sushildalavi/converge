@@ -7,7 +7,6 @@ import WorkerHealth from "./pages/WorkerHealth";
 import DeadLetters from "./pages/DeadLetters";
 import Streams from "./pages/Streams";
 import Convergence from "./pages/Convergence";
-import Chaos from "./pages/Chaos";
 import AgentRuns from "./pages/AgentRuns";
 import TraceComparison from "./pages/TraceComparison";
 import EvalResults from "./pages/EvalResults";
@@ -50,8 +49,6 @@ export default function App() {
           <Route path="streams" element={<PageTransition><Streams /></PageTransition>} />
           <Route path="replay" element={<PageTransition><DeadLetters /></PageTransition>} />
           <Route path="convergence" element={<PageTransition><Convergence /></PageTransition>} />
-          <Route path="chaos" element={<PageTransition><Chaos /></PageTransition>} />
-          <Route path="benchmarks" element={<PageTransition><Chaos /></PageTransition>} />
           <Route path="ai-runs" element={<PageTransition><AgentRuns /></PageTransition>} />
           <Route path="ai-runs/:agentRunId" element={<PageTransition><PromptTraceViewer /></PageTransition>} />
           <Route path="ai-runs/:agentRunId/compare" element={<PageTransition><TraceComparison /></PageTransition>} />

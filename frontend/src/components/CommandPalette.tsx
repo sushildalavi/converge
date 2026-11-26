@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
-import { BarChart2, AlertTriangle, Server, Zap, RefreshCw, Layers3, ShieldCheck, Workflow, Bot, Cpu, Braces } from "lucide-react";
+import { BarChart2, Server, Zap, RefreshCw, Layers3, ShieldCheck, Workflow, Bot, Cpu, Braces } from "lucide-react";
 import { api } from "../api/client";
 import { toast } from "sonner";
 
@@ -14,13 +14,12 @@ export function CommandPalette({ open, onClose }: { open:boolean; onClose:()=>vo
   const ref = useRef<HTMLInputElement>(null);
 
   const items: Item[] = [
-    { id:"landing", label:"Landing page",   sub:"Product story and demo flow", icon:<BarChart2 size={13}/>,    action:()=>{ nav("/");onClose() } },
+    { id:"landing", label:"Landing page",   sub:"Product overview", icon:<BarChart2 size={13}/>,    action:()=>{ nav("/");onClose() } },
     { id:"dash",    label:"AI Console", sub:"Live metrics and recovery state", icon:<ShieldCheck size={13}/>, action:()=>{ nav("/app");onClose() } },
     { id:"workers", label:"Workers",        sub:"Heartbeat monitor",          icon:<Server size={13}/>,        action:()=>{ nav("/app/workers");onClose() } },
     { id:"streams", label:"Stream backlog",  sub:"Pending entries and retry state", icon:<Workflow size={13}/>, action:()=>{ nav("/app/streams");onClose() } },
     { id:"dlq",     label:"Replay / DLQ",    sub:"Review and replay failures", icon:<Layers3 size={13}/>, action:()=>{ nav("/app/replay");onClose() } },
     { id:"conv",    label:"Convergence",     sub:"Recovery verification", icon:<ShieldCheck size={13}/>, action:()=>{ nav("/app/convergence");onClose() } },
-    { id:"bench",   label:"Benchmarks",   sub:"Measured benchmark artifacts", icon:<AlertTriangle size={13}/>, action:()=>{ nav("/app/benchmarks");onClose() } },
     { id:"ai-runs", label:"Agent Runs", sub:"AI trace replay and confidence", icon:<Bot size={13}/>, action:()=>{ nav("/app/ai-runs");onClose() } },
     { id:"ai-evals", label:"AI Evals", sub:"Evaluation results table", icon:<Braces size={13}/>, action:()=>{ nav("/app/ai-evals");onClose() } },
     { id:"arch", label:"Architecture", sub:"System design and lifecycle", icon:<Cpu size={13}/>, action:()=>{ nav("/app/architecture");onClose() } },

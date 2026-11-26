@@ -3,8 +3,8 @@
 Converge load test — measures ingestion throughput and end-to-end processing latency.
 
 Prerequisites:
-  docker compose up -d          # backend + 3 workers + postgres + redis
-  Set RATE_LIMIT_WRITE_PER_MIN=10000 in backend/.env (or disable rate limiter)
+  RATE_LIMIT_WRITE_PER_MIN=10000 docker compose up --build -d
+  (the default limit of 60 writes per minute rejects most of the load)
 
 Usage:
   python scripts/load_test.py                     # default: 200 events, 20 concurrent
@@ -54,7 +54,7 @@ class LoadTestReport:
 
     def print_summary(self) -> None:
         print("\n" + "=" * 60)
-        print("  REPLAYFORGE LOAD TEST RESULTS")
+        print("  CONVERGE LOAD TEST RESULTS")
         print("=" * 60)
 
         print(f"\n  Events sent:       {self.total_events}")

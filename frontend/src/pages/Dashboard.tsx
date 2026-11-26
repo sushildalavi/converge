@@ -3,17 +3,16 @@ import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis,
-  CartesianGrid, Tooltip, ResponsiveContainer, Cell,
+  CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
 import {
-  ArrowUpRight, Play, RefreshCw, Activity, Zap,
-  AlertOctagon, CheckCircle2, Server,
+  ArrowUpRight, Play, RefreshCw, Activity,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../api/client";
 import { EventStatusBadge } from "../components/EventStatusBadge";
 import { LiveFeed } from "../components/LiveFeed";
-import { AnimatedNumber, Skeleton, FadeUp, Stagger, SI } from "../components/Animated";
+import { AnimatedNumber, Skeleton, FadeUp } from "../components/Animated";
 import { usePolling } from "../hooks/usePolling";
 import type { RecoveryPostmortemOut, RecoveryResult } from "../types";
 

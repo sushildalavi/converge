@@ -1,12 +1,10 @@
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.main import app
 from app.database import get_db
-from app.schemas import EventCreate
-from app.core.idempotency import get_or_create_event
 
 
 _EVENT_PAYLOAD = {

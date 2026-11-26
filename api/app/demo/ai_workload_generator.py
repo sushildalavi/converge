@@ -156,13 +156,13 @@ def seed_ai_workloads(db: Session, *, runs: int = 3) -> dict[str, int]:
             created_events += 1
 
         original = {
-            "steps": [{"tool_name": step.tool_name} for step in steps],
+            "steps": [{"tool_name": step["tool_name"]} for step in steps],
             "output": " ".join(step["output"] for step in steps),
             "verdict": "pass",
             "failure_category": None,
         }
         replayed = {
-            "steps": [{"tool_name": step.tool_name} for step in steps],
+            "steps": [{"tool_name": step["tool_name"]} for step in steps],
             "output": " ".join(step["output"] for step in steps),
             "verdict": "pass" if index % 4 else "review",
             "failure_category": "schema_validation" if index % 5 == 0 else None,

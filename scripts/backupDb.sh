@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Postgres backup script — pg_dump to a timestamped file.
-# Usage: ./scripts/backup-db.sh [output_dir]
+# Usage: ./scripts/backupDb.sh [output_dir]
 set -euo pipefail
 
 OUT_DIR="${1:-./backups}"
@@ -11,7 +11,7 @@ mkdir -p "$OUT_DIR"
 
 echo "→ dumping postgres → $FILE"
 docker compose exec -T postgres \
-  pg_dump -U converge -d converge --no-owner --no-acl --clean --if-exists \
+  pg_dump -U converge_cp -d converge --no-owner --no-acl --clean --if-exists \
   | gzip > "$FILE"
 
 SIZE=$(du -h "$FILE" | awk '{print $1}')

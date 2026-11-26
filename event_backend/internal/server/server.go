@@ -68,8 +68,8 @@ func (h *Handler) handleRead(w http.ResponseWriter, r *http.Request) {
 	for _, rec := range records {
 		events = append(events, map[string]any{
 			"offset":      rec.Offset,
-			"appended_at":  rec.AppendedAt,
-			"event":        json.RawMessage(rec.Event),
+			"appended_at": rec.AppendedAt,
+			"event":       json.RawMessage(rec.Event),
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

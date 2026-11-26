@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import random
-import time
 import uuid
 
 from app.schemas import EventCreate

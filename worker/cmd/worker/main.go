@@ -279,6 +279,14 @@ func claimEvent(ctx context.Context, db *pgxpool.Pool, eventID string) (*eventRe
 	return record, true, nil
 }
 
+// canAckUnclaimed reports whether a message that could not be claimed may be dropped.
+// A "processing" row means another worker holds the event, or died holding it. The
+// message must stay pending so it is reclaimed once the claim becomes stale;
+// acknowledging it would strand the event in "processing".
+func canAckUnclaimed(record *eventRecord) bool {
+	return record == nil || record.Status != "processing"
+}
+
 func payloadMap(record *eventRecord) map[string]any {
 	payload := map[string]any{}
 	_ = json.Unmarshal(record.PayloadJSON, &payload)
@@ -516,6 +524,9 @@ func handleWorkItem(ctx context.Context, app *application, state *workerState, i
 		return
 	}
 	if !claimed || record == nil {
+		if !canAckUnclaimed(record) {
+			return
+		}
 		if err := app.redis.XAck(ctx, item.stream, consumerGroup, item.msg.ID).Err(); err != nil {
 			log.Printf("ack failed for skipped event %s: %v", eventID, err)
 		}

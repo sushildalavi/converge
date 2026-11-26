@@ -15,7 +15,7 @@ import (
 
 type Record struct {
 	Offset     int64           `json:"offset"`
-	AppendedAt  time.Time       `json:"appended_at"`
+	AppendedAt time.Time       `json:"appended_at"`
 	Event      json.RawMessage `json:"event"`
 }
 
@@ -24,12 +24,12 @@ type committedState struct {
 }
 
 type Stats struct {
-	LastOffset     int64  `json:"last_offset"`
+	LastOffset      int64  `json:"last_offset"`
 	CommittedOffset int64  `json:"committed_offset"`
-	WALSize        int64  `json:"wal_size"`
-	SegmentCount   int    `json:"segment_count"`
-	LeaderID       string `json:"leader_id"`
-	RaftState      string `json:"raft_state"`
+	WALSize         int64  `json:"wal_size"`
+	SegmentCount    int    `json:"segment_count"`
+	LeaderID        string `json:"leader_id"`
+	RaftState       string `json:"raft_state"`
 }
 
 type Store struct {
@@ -169,9 +169,9 @@ func (s *Store) Append(event json.RawMessage) (Record, error) {
 
 	s.lastOffset++
 	rec := Record{
-		Offset:    s.lastOffset,
+		Offset:     s.lastOffset,
 		AppendedAt: time.Now().UTC(),
-		Event:     append(json.RawMessage(nil), event...),
+		Event:      append(json.RawMessage(nil), event...),
 	}
 	line, err := json.Marshal(rec)
 	if err != nil {
@@ -249,11 +249,11 @@ func (s *Store) Stats() (Stats, error) {
 		size = info.Size()
 	}
 	return Stats{
-		LastOffset:     s.lastOffset,
+		LastOffset:      s.lastOffset,
 		CommittedOffset: s.committedOffset,
-		WALSize:        size,
-		SegmentCount:   1,
-		LeaderID:       "",
-		RaftState:      "standalone",
+		WALSize:         size,
+		SegmentCount:    1,
+		LeaderID:        "",
+		RaftState:       "standalone",
 	}, nil
 }
