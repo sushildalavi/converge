@@ -184,7 +184,7 @@ cd frontend && npm run typecheck && npm run build
 | --- | --- |
 | `scripts/smoke.sh` | Recreates the stack (deletes volumes), generates traffic, replays a dead letter, runs tests |
 | `scripts/load_test.py` | Ingestion and end-to-end latency against a running stack |
-| `scripts/benchmark_replay.py`, `scripts/chaos_replay.py` | Replay and worker-interruption runs (see limitations) |
+| `scripts/benchmark_replay.py`, `scripts/chaos_replay.py` | Replay and worker-interruption runs |
 | `scripts/benchmark_event_backend.py` | Append and read timing for the event backend |
 | `scripts/generate_postmortem.py`, `scripts/evaluate_postmortem.py` | Postmortem generation and fixed-case evaluation |
 | `scripts/backupDb.sh`, `scripts/restoreDb.sh`, `scripts/checkState.sh` | Database dump and restore, queue and status inspection |
@@ -193,8 +193,6 @@ Script output goes to local directories as JSON. No benchmark results are checke
 
 ## Limitations
 
-- `benchmark_replay.py` and `chaos_replay.py` poll `POST /api/events/status`, which the API does not implement. They
-  report every event as timed out, so their completion and latency figures are not usable.
 - The outbox is not drained automatically, and a successful direct publish does not mark its row, so the recovery
   endpoint republishes rows that were already delivered. Workers skip events that have finished.
 - A worker that stops after committing a retry but before scheduling it in Redis leaves the event in `retrying`.

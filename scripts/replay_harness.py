@@ -156,17 +156,18 @@ async def wait_for_terminal_events(
             batches = [batch_ids[i : i + max(1, batch_size)] for i in range(0, len(batch_ids), max(1, batch_size))]
 
             async def _poll_batch(batch: list[str]) -> list[dict[str, Any]]:
-                try:
-                    response = await client.post(
-                        f"{base_url.rstrip('/')}/api/events/status",
-                        json={"event_ids": batch},
-                    )
-                    if response.status_code != 200:
-                        return []
-                    body = response.json()
-                    return body if isinstance(body, list) else []
-                except Exception:
-                    return []
+                async def _poll(event_id: str) -> dict[str, Any] | None:
+                    try:
+                        response = await client.get(f"{base_url.rstrip('/')}/api/events/{event_id}")
+                        if response.status_code != 200:
+                            return None
+                        body = response.json()
+                        return body if isinstance(body, dict) else None
+                    except Exception:
+                        return None
+
+                results = await asyncio.gather(*[_poll(event_id) for event_id in batch])
+                return [result for result in results if result is not None]
 
             for body in await asyncio.gather(*[_poll_batch(batch) for batch in batches]):
                 for item in body:
