@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Postgres backup script — pg_dump to a timestamped file.
-# Usage: ./scripts/backup-db.sh [output_dir]
+# Usage: ./scripts/backupDb.sh [output_dir]
 set -euo pipefail
 
 OUT_DIR="${1:-./backups}"

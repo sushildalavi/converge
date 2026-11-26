@@ -1,4 +1,4 @@
-.PHONY: up down chaos load check test-backend test-frontend test-worker test-event-backend ci
+.PHONY: up down load check test-backend test-frontend test-worker test-event-backend ci
 
 up:
 	docker compose up --build -d
@@ -6,14 +6,11 @@ up:
 down:
 	docker compose down -v --remove-orphans
 
-chaos:
-	python3 tests/benchmark_chaos.py
-
 load:
 	python3 scripts/load_test.py
 
 check:
-	./scripts/check_state.sh
+	./scripts/checkState.sh
 
 test-backend:
 	cd api && pytest app/tests/ -v --ignore=app/tests/test_smoke_e2e.py

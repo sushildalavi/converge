@@ -1,5 +1,3 @@
-import pytest
-
 from app.core.retry_policy import next_retry_delay, should_dead_letter
 
 

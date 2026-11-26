@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 
 from app.core.redis_streams import (
     RETRY_ZSET,
     due_retry_event_ids,
     get_redis,
     publish_retry_stream,
-    remove_from_retry_zset,
 )
 
 log = logging.getLogger(__name__)

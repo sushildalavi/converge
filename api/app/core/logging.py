@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import logging
 import sys
-import time
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any
@@ -59,23 +58,6 @@ _RESERVED_LOGRECORD_ATTRS = {
     "created", "msecs", "relativeCreated", "thread", "threadName",
     "processName", "process", "message",
 }
-
-
-class SafeLogRecordFactory:
-    """Wraps the default LogRecord factory to rename `extra=` keys that collide
-    with reserved LogRecord attributes (e.g. `name`, `module`, `path`).
-    Production-safe: never raises on caller-supplied extras.
-    """
-    def __init__(self):
-        self._inner = logging.getLogRecordFactory()
-
-    def __call__(self, *args, **kwargs):
-        # Default factory takes positional args and reads `extra` from
-        # makeRecord — by the time we're here, extras have already been
-        # merged into kwargs. We can't rename them here. The proper fix is
-        # to use a custom Logger.makeRecord. For now, the JSON formatter
-        # is the safer place to handle collisions.
-        return self._inner(*args, **kwargs)
 
 
 def _safe_make_record(self, name, level, fn, lno, msg, args, exc_info,

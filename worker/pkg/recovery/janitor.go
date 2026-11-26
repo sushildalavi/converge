@@ -7,20 +7,6 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-func StartJanitor(ctx context.Context, rdb *redis.Client, interval time.Duration, run func(context.Context, *redis.Client)) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			run(ctx, rdb)
-		}
-	}
-}
-
 func AutoClaimPending(ctx context.Context, rdb *redis.Client, streamName, groupName, consumerName string, minIdle time.Duration) ([]redis.XMessage, error) {
 	claimed := make([]redis.XMessage, 0)
 	start := "0-0"
@@ -52,16 +38,6 @@ func AutoClaimPending(ctx context.Context, rdb *redis.Client, streamName, groupN
 	}
 
 	return claimed, nil
-}
-
-func RequeueClaimed(ctx context.Context, claimed []redis.XMessage, out chan<- redis.XMessage) {
-	for _, msg := range claimed {
-		select {
-		case <-ctx.Done():
-			return
-		case out <- msg:
-		}
-	}
 }
 
 // ForceReclaimDeadConsumerPEL scans consumer-group members and aggressively

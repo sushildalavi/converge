@@ -304,18 +304,3 @@ class AgentRunOut(BaseModel):
     steps: list[AgentStepOut] = Field(default_factory=list)
     eval_results: list[EvalResultOut] = Field(default_factory=list)
     trace_comparisons: list[TraceComparisonOut] = Field(default_factory=list)
-
-
-class EventOutboxOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    event_id: uuid.UUID
-    destination: str
-    stream_name: str
-    payload_json: dict[str, Any] = Field(default_factory=dict)
-    status: str
-    attempts: int
-    last_error: str | None = None
-    created_at: datetime
-    published_at: datetime | None = None
