@@ -51,6 +51,9 @@ services:
       DATABASE_URL: postgresql://converge_cp:converge_cp_pwd@postgres:5432/converge
       REDIS_ADDR: redis:6379
     depends_on:
+      # The control plane is healthy only after migrations have run; workers need those tables.
+      control-plane:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       redis:

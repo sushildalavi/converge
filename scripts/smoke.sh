@@ -5,6 +5,9 @@ cd "$(dirname "$0")/.."
 
 echo "=== Converge smoke test ==="
 
+# The workload step sends more writes than the default per-minute limit allows.
+export RATE_LIMIT_WRITE_PER_MIN="${RATE_LIMIT_WRITE_PER_MIN:-1000}"
+
 echo "→ restarting stack clean..."
 docker compose down -v
 docker compose up -d postgres redis
@@ -54,6 +57,8 @@ if [ "$DLQ_COUNT" -gt 0 ]; then
 fi
 
 echo "→ running unit tests..."
-docker compose exec -T control-plane pytest app/tests/ -q --ignore=app/tests/test_smoke_e2e.py
+docker compose exec -T control-plane pytest app/tests/ -q -p no:cacheprovider \
+  --ignore=app/tests/test_smoke_e2e.py \
+  --ignore=app/tests/test_recovery_postmortem.py  # imports scripts/, which is not in the image
 
 echo "=== smoke test passed ==="
