@@ -1,3 +1,56 @@
+export type MeasuredArtifact = {
+  id: string;
+  title: string;
+  kind: "benchmark" | "chaos";
+  source: string;
+  submitted: number;
+  converged: boolean;
+  dead_letters: number;
+  recovery_time_seconds: number;
+  ingest_throughput_events_per_sec: number;
+  end_to_end_throughput_events_per_sec: number;
+  p50_e2e_ms: number;
+  p95_e2e_ms: number;
+  stream_backlog?: number;
+  pending_after_recovery?: number;
+  note: string;
+};
+
+export const measuredArtifacts: MeasuredArtifact[] = [
+  {
+    id: "replay-1000",
+    title: "1000-event replay validation",
+    kind: "benchmark",
+    source: "benchmarks/benchmark_replay_20260702T213817Z.json",
+    submitted: 1000,
+    converged: true,
+    dead_letters: 0,
+    recovery_time_seconds: 4.81,
+    ingest_throughput_events_per_sec: 210.88,
+    end_to_end_throughput_events_per_sec: 208.02,
+    p50_e2e_ms: 2427.25,
+    p95_e2e_ms: 4474.94,
+    stream_backlog: 1000,
+    note: "Latest checked-in replay benchmark; converged with zero DLQ, zero pending entries, and zero duplicate side effects.",
+  },
+  {
+    id: "chaos-100",
+    title: "100-event chaos interruption",
+    kind: "chaos",
+    source: "benchmarks/chaos_replay_20260701T230628Z.json",
+    submitted: 100,
+    converged: true,
+    dead_letters: 0,
+    recovery_time_seconds: 5.29,
+    ingest_throughput_events_per_sec: 74.3,
+    end_to_end_throughput_events_per_sec: 18.9,
+    p50_e2e_ms: 4246.15,
+    p95_e2e_ms: 5106.81,
+    pending_after_recovery: 0,
+    note: "Worker interruption replay artifact; converged after recovery with no pending entries.",
+  },
+];
+
 export const lifecycleSteps = [
   "FastAPI ingest",
   "Redis Streams",
@@ -67,3 +120,39 @@ export const appRoutes = [
   { to: "/app/ai-runs", label: "Agent Runs", description: "Trace replay and confidence" },
   { to: "/app/ai-evals", label: "AI Evals", description: "Deterministic and judge-backed evals" },
 ];
+export const demoFlow = [
+  { label: "Worker interrupted", value: "f2b2b0…9160" },
+  { label: "Pending entry recovered", value: "0 pending after recovery" },
+  { label: "Retry count", value: "0" },
+  { label: "DLQ count", value: "0" },
+  { label: "Convergence", value: "true" },
+  { label: "Recovery time", value: "4.81s" },
+  { label: "Throughput", value: "208.02 events/sec" },
+];
+
+export const heroStats = [
+  {
+    label: "Latest replay",
+    value: "1000 events",
+    detail: "Zero DLQ, zero pending, converged",
+  },
+  {
+    label: "Latest chaos",
+    value: "100 events",
+    detail: "Worker interruption, converged after recovery",
+  },
+  {
+    label: "Replay throughput",
+    value: "208.02 events/sec",
+    detail: "End-to-end on the latest replay artifact",
+  },
+  {
+    label: "Chaos recovery",
+    value: "5.29s",
+    detail: "Measured in the latest chaos artifact",
+  },
+];
+
+export const formatSeconds = (value: number) => `${value.toFixed(value < 10 ? 2 : 2)}s`;
+export const formatRate = (value: number) => `${value.toFixed(2)} events/sec`;
+export const formatPercent = (value: number) => `${(value * 100).toFixed(0)}%`;

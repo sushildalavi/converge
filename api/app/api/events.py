@@ -16,7 +16,7 @@ from app.core.redis_streams import publish_incoming
 from app.core.security import require_api_key
 from app.database import get_db
 from app.models import Event
-from app.schemas import EventCreate, EventOut
+from app.schemas import EventCreate, EventOut, EventStatusBatchRequest, EventStatusOut
 
 router = APIRouter(tags=["events"])
 demo_router = APIRouter(tags=["demo"])
@@ -88,6 +88,25 @@ def get_event(event_id: UUID, db: DbDep) -> EventOut:
 def recover_outbox(db: DbDep, _auth: RequireKey = None) -> dict[str, int]:
     recovered = recover_event_outbox(db, lambda _stream_name, payload: publish_incoming(str(payload["event_id"])))
     return {"recovered": len(recovered)}
+
+@router.post("/api/events/status", response_model=list[EventStatusOut])
+def get_event_statuses(payload: EventStatusBatchRequest, db: DbDep) -> list[EventStatusOut]:
+    if not payload.event_ids:
+        return []
+
+    rows = db.execute(
+        select(Event.id, Event.status, Event.updated_at, Event.attempt_count).where(Event.id.in_(payload.event_ids))
+    ).all()
+    by_id = {
+        row[0]: EventStatusOut(
+            id=row[0],
+            status=row[1],
+            updated_at=row[2],
+            attempt_count=int(row[3] or 0),
+        )
+        for row in rows
+    }
+    return [by_id[event_id] for event_id in payload.event_ids if event_id in by_id]
 
 
 @demo_router.post("/api/demo/generate-workload")

@@ -56,6 +56,54 @@ This starts PostgreSQL, Redis, the API (which applies database migrations on sta
 
 The console is not part of the base Compose file. Run it with Node 20:
 
+## Product tour
+
+- `/` public landing page
+- `/app` recovery console
+- `/app/workers` worker health and heartbeats
+- `/app/streams` Redis backlog, pending entries, and retry state
+- `/app/replay` replay and DLQ recovery
+- `/app/convergence` convergence verification
+- `/app/chaos` benchmark and chaos evidence
+
+## Measured evidence
+
+The UI only shows checked-in metrics from real artifacts:
+
+- `benchmarks/benchmark_replay_20260702T213817Z.json` - 1000 events, converged, 0 DLQ, 4.81s recovery time, 208.02 end-to-end events/sec
+- `benchmarks/chaos_replay_20260701T230628Z.json` - 100 events, converged, 0 DLQ, 5.29s recovery time, 18.9 end-to-end events/sec
+
+## Correctness Model
+
+- Events are deduplicated with application-scoped idempotency keys.
+- Go workers claim PostgreSQL rows before processing Redis stream entries.
+- Database writes happen before Redis acknowledgements.
+- Pending-entry recovery reclaims stalled messages after worker interruption.
+- Retry handling moves poison messages to the DLQ after the configured limit.
+- `/api/convergence` reports whether the live stack has drained cleanly.
+
+## Design notes
+
+- The recovery model is at-least-once with idempotent convergence, not exactly-once.
+- The worker claims rows in PostgreSQL before acking Redis stream entries.
+- The janitor reclaims stale pending entries and pending-entry recovery is built in.
+- The repo includes benchmark, chaos, and diagnostic tooling for failure scenarios.
+- `GET /health/backend` reports backend-specific status, and `GET /health/backend/stats` exposes stream and replay counters.
+- Redis 7.4 emits a `maintnotifications` handshake warning in the worker logs; it is noisy but harmless when `/health` and `/health/ready` are healthy.
+
+## Optional ForgeLog Backend
+
+Converge also ships an experimental WAL-backed storage service called ForgeLog.
+
+- Redis Streams remains the default backend.
+- Set `EVENT_BACKEND=forgelog` and `FORGELOG_URL` to route API ingestion to ForgeLog.
+- ForgeLog currently provides append/read/health/stats over a durable local log.
+- Raft replication is not enabled in the default implementation.
+- ForgeLog is not a production-ready database and does not claim exactly-once delivery.
+- The Redis Streams worker path remains available and unchanged by default.
+
+Local ForgeLog mode:
+
 ```bash
 cd frontend
 npm ci
