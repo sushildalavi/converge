@@ -52,7 +52,9 @@ build/
 out/
 
 # local script output
-benchmarks/
+benchmarks/*
+# Recorded runs cited in the README
+!benchmarks/chaos_100k_*.json
 postmortems/
 postmortem-evaluations/
 backups/

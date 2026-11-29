@@ -1,0 +1,39 @@
+{
+  "run": "replay-614b0b42",
+  "measured_at": "2026-11-29T05:10:50+00:00",
+  "host": "Darwin arm64",
+  "events_requested": 100000,
+  "events_stored": 100000,
+  "succeeded": 100000,
+  "dead_lettered": 0,
+  "unfinished": 0,
+  "events_with_more_than_one_success": 0,
+  "pending_stream_entries": 0,
+  "worker_replicas": 4,
+  "worker_settings": {
+    "WORKER_CONCURRENCY": "64",
+    "WORKER_DB_MAX_CONNS": "24",
+    "PROCESSING_STALE_SECONDS": "15"
+  },
+  "batch_size": 500,
+  "ingest_concurrency": 8,
+  "ingest_seconds": 11.13,
+  "ingest_events_per_second": 8987.5,
+  "total_seconds": 25.46,
+  "end_to_end_events_per_second": 3927.7,
+  "seconds_to_99_percent": 23.15,
+  "events_per_second_to_99_percent": 4276.0,
+  "stream_messages_reclaimed": 240,
+  "latency_seconds": {
+    "p50": 9.97,
+    "p95": 12.45,
+    "p99": 12.67
+  },
+  "chaos": {
+    "killed_worker": "53c85fdc011f",
+    "killed_after_seconds": 6.0,
+    "events_final_at_kill": 13329,
+    "restarted_after_seconds": 5.0
+  },
+  "processing": "simulated (8 to 31 ms sleep per event)"
+}

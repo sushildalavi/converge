@@ -66,6 +66,36 @@ The console is not part of the base Compose file. Run it with Node 20:
 - `/app/convergence` convergence verification
 - `/app/chaos` benchmark and chaos evidence
 
+## 100,000-event chaos replay
+
+Run on 28 November 2026 on one Apple M3 (Docker with 8 CPUs). Each run ingests 100,000 events in batches of 500, kills
+one of four workers after 6 seconds, restarts it 5 seconds later, and reads the results from PostgreSQL. Worker
+processing is simulated with an 8 to 31 ms sleep, so these figures measure the queueing and database path, not real work.
+
+| Run | Succeeded | Processed twice | Ingest | First 99% | Total time | Whole run |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 100,000 | 0 | 11,007/s | 6,357/s | 25.3 s | 3,958/s |
+| 2 | 100,000 | 0 | 8,988/s | 4,276/s | 25.5 s | 3,928/s |
+| 3 | 100,000 | 0 | 8,856/s | 4,710/s | 25.4 s | 3,934/s |
+
+"Whole run" includes the wait for events the killed worker was holding. They are retaken only after the claim times out,
+set to 15 seconds in these runs. With the 60 second default the same test finished all 100,000 events in
+70.4 seconds (1,421/s overall,
+5,208/s for the first 99%). Keep the timeout well above the longest time one
+event can take, or events are processed twice. Results are in `benchmarks/chaos_100k_*.json`; the default-timeout file
+predates the `worker_settings` field.
+
+To repeat:
+
+```bash
+export WORKER_REPLICAS=4 WORKER_CONCURRENCY=64 WORKER_DB_MAX_CONNS=24 WORKER_XREADGROUP_COUNT=100 \
+  WORKER_LOG_SUCCESS=false UVICORN_WORKERS=4 DB_POOL_SIZE=15 DB_MAX_OVERFLOW=5 PROCESSING_STALE_SECONDS=15 \
+  RATE_LIMIT_WRITE_PER_MIN=100000000 RATE_LIMIT_READ_PER_MIN=100000000
+docker compose up -d --build
+pip install httpx
+python scripts/throughput_replay.py --events 100000 --kill-after 6 --restart-after 5
+```
+
 ## Measured evidence
 
 The UI only shows checked-in metrics from real artifacts:
@@ -147,7 +177,7 @@ The full schema is at `/docs` (disabled when `ENVIRONMENT=production`).
 
 | Area | Endpoints |
 | --- | --- |
-| Events | `POST /api/events`, `GET /api/events/recent`, `GET /api/events/{id}`, `POST /api/events/outbox/recover` |
+| Events | `POST /api/events`, `POST /api/events/batch` (up to 1,000), `GET /api/events/recent`, `GET /api/events/{id}`, `POST /api/events/outbox/recover` |
 | Workflows | `GET /api/workflows`, `GET /api/workflows/{id}`, `GET /api/workflows/{id}/timeline` |
 | Recovery | `GET /api/convergence`, `GET /api/deadletters`, `POST /api/deadletters/{id}/replay` |
 | Operations | `GET /api/metrics`, `GET /api/workers`, `GET /api/insights/{services,errors,latency-histogram,event-types,throughput}` |
@@ -159,7 +189,7 @@ The full schema is at `/docs` (disabled when `ENVIRONMENT=production`).
 ## Configuration
 
 `api/.env.example` lists the API settings; the API reads `api/.env` when run outside Docker. The Compose file passes
-only `DATABASE_URL`, `REDIS_URL` and `RATE_LIMIT_WRITE_PER_MIN` to the API container, so add other variables to
+only the database and Redis URLs, rate limits, process, pool and stream settings to the API container, so add other variables to
 `docker-compose.yml` or an override file.
 
 | Variable | Used by | Default | Purpose |
@@ -171,7 +201,12 @@ only `DATABASE_URL`, `REDIS_URL` and `RATE_LIMIT_WRITE_PER_MIN` to the API conta
 | `CORS_ORIGINS` | API | `http://localhost:5171` | Allowed browser origins |
 | `RATE_LIMIT_WRITE_PER_MIN`, `RATE_LIMIT_READ_PER_MIN` | API | 60, 600 | Per-client limits |
 | `WORKER_NAME` | workers | derived from hostname | Consumer name |
-| `WORKER_HEARTBEAT_INTERVAL`, `WORKER_XREADGROUP_COUNT`, `WORKER_XREADGROUP_BLOCK_MS` | workers | 5, 10, 5000 | Worker tuning |
+| `WORKER_HEARTBEAT_INTERVAL`, `WORKER_XREADGROUP_COUNT`, `WORKER_XREADGROUP_BLOCK_MS` | workers | 5, 50 in Compose, 5000 | Worker tuning |
+| `WORKER_REPLICAS`, `WORKER_CONCURRENCY`, `WORKER_DB_MAX_CONNS` | Compose, workers | 2, 16, 8 | Parallelism and connections per worker |
+| `PROCESSING_STALE_SECONDS` | workers | 60 | Age after which another worker may retake a claimed event |
+| `WORKER_LOG_SUCCESS` | workers | true | Set `false` to skip the line logged for each success |
+| `STREAM_MAXLEN` | API, workers | 1000000 | Stream cap. Trimming drops entries even if unprocessed |
+| `UVICORN_WORKERS`, `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` | API | 1, 20, 10 in Compose | API processes and connections per process |
 | `VITE_API_BASE_URL` | console build | empty | API origin when the console is hosted separately |
 
 `frontend/vercel.json` rewrites client routes to `index.html` for static hosting.
@@ -232,12 +267,13 @@ cd frontend && npm run typecheck && npm run build
 | --- | --- |
 | `scripts/smoke.sh` | Recreates the stack (deletes volumes), generates traffic, replays a dead letter, runs tests |
 | `scripts/load_test.py` | Ingestion and end-to-end latency against a running stack |
+| `scripts/throughput_replay.py` | Batch replay of many events, optionally killing a worker |
 | `scripts/benchmark_replay.py`, `scripts/chaos_replay.py` | Replay and worker-interruption runs |
 | `scripts/benchmark_event_backend.py` | Append and read timing for the event backend |
 | `scripts/generate_postmortem.py`, `scripts/evaluate_postmortem.py` | Postmortem generation and fixed-case evaluation |
 | `scripts/backupDb.sh`, `scripts/restoreDb.sh`, `scripts/checkState.sh` | Database dump and restore, queue and status inspection |
 
-Script output goes to local directories as JSON. No benchmark results are checked in.
+Script output is JSON. Recorded runs are in `benchmarks/`.
 
 ## Limitations
 
