@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     api_keys: str = ""
     rate_limit_write_per_min: int = 60
     rate_limit_read_per_min: int = 600
+    # Trimming a stream drops entries even if no worker has processed them, so this
+    # has to exceed the largest backlog you expect.
+    stream_maxlen: int = 1_000_000
     max_request_body_bytes: int = 262144  # 256 KB
 
     # ── observability ────────────────────────────────────

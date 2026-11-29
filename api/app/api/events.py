@@ -11,12 +11,21 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.ai_ops import create_event_outbox, recover_event_outbox
 from app.core.event_backends import append_event_to_backend
-from app.core.idempotency import get_or_create_event
-from app.core.redis_streams import publish_incoming
+from app.config import settings
+from app.core.idempotency import create_events_batch, get_or_create_event
+from app.core.redis_streams import publish_incoming, publish_incoming_many
 from app.core.security import require_api_key
 from app.database import get_db
 from app.models import Event
-from app.schemas import EventCreate, EventOut, EventStatusBatchRequest, EventStatusOut
+from app.schemas import (
+    EventBatchCreate,
+    EventBatchItem,
+    EventBatchOut,
+    EventCreate,
+    EventOut,
+    EventStatusBatchRequest,
+    EventStatusOut,
+)
 
 router = APIRouter(tags=["events"])
 demo_router = APIRouter(tags=["demo"])
@@ -49,6 +58,27 @@ def ingest_event(payload: EventCreate, db: DbDep, _auth: RequireKey = None) -> E
     result = EventOut.model_validate(event)
     result.duplicate = duplicate
     return result
+
+
+@router.post("/api/events/batch", status_code=201)
+def ingest_events(payload: EventBatchCreate, db: DbDep, _auth: RequireKey = None) -> EventBatchOut:
+    """Up to 1000 events in one transaction, published to Redis after the commit."""
+    if settings.normalized_event_backend != "redis":
+        raise HTTPException(status_code=400, detail="batch ingestion requires the redis event backend")
+    results = create_events_batch(db, payload.events)
+    db.commit()
+    to_publish = [str(item.id) for item in results if item.publish]
+    if to_publish:
+        try:
+            publish_incoming_many(to_publish)
+        except Exception:
+            log.exception("failed to publish a batch of %d events", len(to_publish))
+    duplicates = sum(item.duplicate for item in results)
+    return EventBatchOut(
+        accepted=len(results) - duplicates,
+        duplicates=duplicates,
+        events=[EventBatchItem(id=item.id, duplicate=item.duplicate) for item in results],
+    )
 
 
 @router.get("/api/events/recent")

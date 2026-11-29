@@ -42,4 +42,4 @@ HEALTHCHECK --interval=15s --timeout=4s --start-period=15s --retries=3 \
 EXPOSE 8000
 
 # Default CMD is the API. Worker overrides via compose `command:`
-CMD ["sh", "-c", "alembic upgrade head 2>/dev/null || true; exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "alembic upgrade head 2>/dev/null || true; exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS:-1} --proxy-headers --forwarded-allow-ips='*'"]

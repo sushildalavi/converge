@@ -41,7 +41,15 @@ def ensure_consumer_group(stream: str) -> None:
 
 def publish_incoming(event_id: str) -> None:
     r = get_redis()
-    r.xadd(STREAM_INCOMING, {"event_id": event_id}, maxlen=100_000, approximate=True)
+    r.xadd(STREAM_INCOMING, {"event_id": event_id}, maxlen=settings.stream_maxlen, approximate=True)
+
+
+def publish_incoming_many(event_ids: list[str]) -> None:
+    """Publishes in one round trip."""
+    pipe = get_redis().pipeline(transaction=False)
+    for event_id in event_ids:
+        pipe.xadd(STREAM_INCOMING, {"event_id": event_id}, maxlen=settings.stream_maxlen, approximate=True)
+    pipe.execute()
 
 
 def schedule_retry(event_id: str, run_at: datetime) -> None:
@@ -52,7 +60,7 @@ def schedule_retry(event_id: str, run_at: datetime) -> None:
 
 def publish_deadletter(event_id: str, reason: str) -> None:
     r = get_redis()
-    r.xadd(STREAM_DLQ, {"event_id": event_id, "reason": reason}, maxlen=100_000, approximate=True)
+    r.xadd(STREAM_DLQ, {"event_id": event_id, "reason": reason}, maxlen=settings.stream_maxlen, approximate=True)
 
 
 def due_retry_event_ids() -> list[str]:
@@ -63,4 +71,4 @@ def due_retry_event_ids() -> list[str]:
 
 def publish_retry_stream(event_id: str) -> None:
     r = get_redis()
-    r.xadd(STREAM_RETRY, {"event_id": event_id}, maxlen=100_000, approximate=True)
+    r.xadd(STREAM_RETRY, {"event_id": event_id}, maxlen=settings.stream_maxlen, approximate=True)

@@ -29,16 +29,25 @@ import (
 )
 
 const (
-	streamIncoming           = "events:incoming"
-	streamRetry              = "events:retry"
-	streamDeadLetter         = "events:deadletter"
-	retryZset                = "events:retry:zset"
-	consumerGroup            = "converge-workers"
-	processingStaleThreshold = 60 * time.Second
-	staleWorkerGCThreshold   = 5 * time.Minute
+	streamIncoming         = "events:incoming"
+	streamRetry            = "events:retry"
+	streamDeadLetter       = "events:deadletter"
+	retryZset              = "events:retry:zset"
+	consumerGroup          = "converge-workers"
+	staleWorkerGCThreshold = 5 * time.Minute
 )
 
 var retryBackoff = []int{0, 10, 30, 60}
+
+// After this long, a claim is assumed to belong to a worker that died. It must stay
+// well above the longest time one event can take, or events get processed twice.
+var processingStaleThreshold = time.Duration(getenvInt("PROCESSING_STALE_SECONDS", 60)) * time.Second
+
+// One log line per successful event is useful locally but slows large replays.
+var logSuccesses = getenv("WORKER_LOG_SUCCESS", "true") != "false"
+
+// streamMaxLen caps the streams. Trimming drops entries even if they are unprocessed.
+var streamMaxLen = int64(getenvInt("STREAM_MAXLEN", 1_000_000))
 
 type application struct {
 	redis *redis.Client
@@ -123,7 +132,14 @@ func newApplication(ctx context.Context) (*application, error) {
 		return nil, err
 	}
 
-	db, err := pgxpool.New(ctx, dsn)
+	poolConfig, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if conns := getenvInt("WORKER_DB_MAX_CONNS", 0); conns > 0 {
+		poolConfig.MaxConns = int32(conns)
+	}
+	db, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -212,24 +228,11 @@ func currentEventID(state *workerState) string {
 	return state.currentEventID
 }
 
-func loadEventForProcessing(ctx context.Context, tx pgx.Tx, eventID string) (*eventRecord, bool, error) {
-	row := tx.QueryRow(ctx, `
-		SELECT
-			id::text,
-			workflow_id,
-			event_type,
-			service_name,
-			status,
-			attempt_count,
-			max_attempts,
-			COALESCE(last_error, ''),
-			payload_json::text,
-			updated_at
-		FROM events
-		WHERE id = $1::uuid
-		FOR UPDATE
-	`, eventID)
+const eventColumns = `
+	id::text, workflow_id, event_type, service_name, status, attempt_count, max_attempts,
+	COALESCE(last_error, ''), payload_json::text, updated_at`
 
+func scanEvent(row pgx.Row) (*eventRecord, bool, error) {
 	record := &eventRecord{}
 	var payloadText string
 	if err := row.Scan(
@@ -253,51 +256,28 @@ func loadEventForProcessing(ctx context.Context, tx pgx.Tx, eventID string) (*ev
 	return record, true, nil
 }
 
+// claimEvent marks an event as processing if it is free to take: not finished, and
+// not held by another worker unless that claim is stale. A single UPDATE locks the
+// row and rechecks the condition, so two workers cannot both claim it, and it costs
+// one round trip.
 func claimEvent(ctx context.Context, db *pgxpool.Pool, eventID string) (*eventRecord, bool, error) {
-	tx, err := db.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return nil, false, err
-	}
-	defer tx.Rollback(ctx)
-
-	record, found, err := loadEventForProcessing(ctx, tx, eventID)
-	if err != nil || !found {
-		if err == nil {
-			_ = tx.Commit(ctx)
-		}
-		return record, found, err
-	}
-
-	switch record.Status {
-	case "succeeded", "dead_lettered", "cancelled":
-		if err := tx.Commit(ctx); err != nil {
-			return nil, false, err
-		}
-		return record, false, nil
-	case "processing":
-		if time.Since(record.UpdatedAt) < processingStaleThreshold {
-			if err := tx.Commit(ctx); err != nil {
-				return nil, false, err
-			}
-			return record, false, nil
-		}
-	}
-
-	_, err = tx.Exec(ctx, `
+	record, claimed, err := scanEvent(db.QueryRow(ctx, `
 		UPDATE events
 		SET status = 'processing',
 		    updated_at = CURRENT_TIMESTAMP
 		WHERE id = $1::uuid
-	`, eventID)
-	if err != nil {
-		return nil, false, err
+		  AND status NOT IN ('succeeded', 'dead_lettered', 'cancelled')
+		  AND (status <> 'processing' OR updated_at <= CURRENT_TIMESTAMP - make_interval(secs => $2))
+		RETURNING `+eventColumns,
+		eventID, processingStaleThreshold.Seconds(),
+	))
+	if err != nil || claimed {
+		return record, claimed, err
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return nil, false, err
-	}
-	record.Status = "processing"
-	return record, true, nil
+	// Not claimable. Read it to decide whether the message may be acknowledged.
+	record, _, err = scanEvent(db.QueryRow(ctx, `SELECT `+eventColumns+` FROM events WHERE id = $1::uuid`, eventID))
+	return record, false, err
 }
 
 // canAckUnclaimed reports whether a message that could not be claimed may be dropped.
@@ -375,37 +355,27 @@ func nextRetryDelay(attempt int) int {
 	return retryBackoff[idx]
 }
 
+// finalizeSuccess records the attempt and the new status in one statement, which
+// is atomic on its own.
 func finalizeSuccess(ctx context.Context, db *pgxpool.Pool, record *eventRecord, workerID, workerName string, attemptNum int, startedAt time.Time) error {
 	finishedAt := time.Now().UTC()
 	durationMS := int(finishedAt.Sub(startedAt).Milliseconds())
 
-	tx, err := db.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-
-	_, err = tx.Exec(ctx, `
+	_, err := db.Exec(ctx, `
+		WITH finished AS (
+			UPDATE events
+			SET status = 'succeeded',
+			    updated_at = CURRENT_TIMESTAMP
+			WHERE id = $2::uuid
+			RETURNING id
+		)
 		INSERT INTO event_attempts (
 			id, event_id, attempt_number, worker_id, worker_name, status, error_message, metadata_json, started_at, finished_at, duration_ms
 		)
-		VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5, 'succeeded', NULL, '{}'::jsonb, $6, $7, $8)
+		SELECT $1::uuid, finished.id, $3, $4::uuid, $5, 'succeeded', NULL, '{}'::jsonb, $6, $7, $8
+		FROM finished
 	`, newUUID(), record.ID, attemptNum, workerID, workerName, startedAt, finishedAt, durationMS)
-	if err != nil {
-		return err
-	}
-
-	_, err = tx.Exec(ctx, `
-		UPDATE events
-		SET status = 'succeeded',
-		    updated_at = CURRENT_TIMESTAMP
-		WHERE id = $1::uuid
-	`, record.ID)
-	if err != nil {
-		return err
-	}
-
-	return tx.Commit(ctx)
+	return err
 }
 
 func finalizeFailure(ctx context.Context, db *pgxpool.Pool, rdb *redis.Client, record *eventRecord, workerID, workerName string, attemptNum int, startedAt time.Time, errValue error) error {
@@ -488,7 +458,7 @@ func finalizeFailure(ctx context.Context, db *pgxpool.Pool, rdb *redis.Client, r
 func publishDeadLetter(ctx context.Context, rdb *redis.Client, eventID string, reason string) error {
 	return rdb.XAdd(ctx, &redis.XAddArgs{
 		Stream: streamDeadLetter,
-		MaxLen: 100_000,
+		MaxLen: streamMaxLen,
 		Approx: true,
 		Values: map[string]any{
 			"event_id": eventID,
@@ -520,7 +490,7 @@ func flushDueRetries(ctx context.Context, rdb *redis.Client) error {
 		if removed > 0 {
 			if err := rdb.XAdd(ctx, &redis.XAddArgs{
 				Stream: streamRetry,
-				MaxLen: 100_000,
+				MaxLen: streamMaxLen,
 				Approx: true,
 				Values: map[string]any{"event_id": eventID},
 			}).Err(); err != nil {
@@ -573,7 +543,9 @@ func handleWorkItem(ctx context.Context, app *application, state *workerState, i
 			log.Printf("ack failed for succeeded event %s: %v", record.ID, err)
 			return
 		}
-		log.Printf("event succeeded event_id=%s attempt=%d", record.ID, attemptNum)
+		if logSuccesses {
+			log.Printf("event succeeded event_id=%s attempt=%d", record.ID, attemptNum)
+		}
 		return
 	}
 
@@ -695,9 +667,10 @@ func main() {
 	signal.Notify(shutdown, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(shutdown)
 
-	workCh := make(chan workItem, runtime.NumCPU()*2)
+	concurrency := getenvInt("WORKER_CONCURRENCY", runtime.NumCPU()*2)
+	workCh := make(chan workItem, concurrency)
 	var wg sync.WaitGroup
-	for i := 0; i < runtime.NumCPU()*2; i++ {
+	for i := 0; i < concurrency; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

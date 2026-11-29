@@ -38,6 +38,21 @@ class EventCreate(BaseModel):
     failure_category: str | None = None
 
 
+class EventBatchCreate(BaseModel):
+    events: list[EventCreate] = Field(min_length=1, max_length=1000)
+
+
+class EventBatchItem(BaseModel):
+    id: uuid.UUID
+    duplicate: bool
+
+
+class EventBatchOut(BaseModel):
+    accepted: int
+    duplicates: int
+    events: list[EventBatchItem]
+
+
 class EventAttemptOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
