@@ -18,7 +18,7 @@ from app.core.ai_ops import (
     ensure_agent_run,
 )
 from app.models import Event
-from app.core.idempotency import _get_or_create_application
+from app.core.idempotency import _get_or_create_application_id
 
 
 def _tool_chain(index: int) -> list[dict[str, object]]:
@@ -87,7 +87,7 @@ def _tool_chain(index: int) -> list[dict[str, object]]:
 
 
 def seed_ai_workloads(db: Session, *, runs: int = 3) -> dict[str, int]:
-    application = _get_or_create_application(db, "ai-agent-demo")
+    application_id = _get_or_create_application_id(db, "ai-agent-demo")
     created_runs = 0
     created_steps = 0
     created_events = 0
@@ -122,7 +122,7 @@ def seed_ai_workloads(db: Session, *, runs: int = 3) -> dict[str, int]:
             created_steps += 1
 
             event = Event(
-                application_id=application.id,
+                application_id=application_id,
                 workflow_id=workflow_id,
                 event_type=f"agent.{step.tool_name or 'step'}",
                 service_name="ai-agent",

@@ -15,7 +15,7 @@ class _Response:
 
 
 class _AsyncClient:
-    requests: list[str] = []
+    requests: list[tuple[str, list[str]]] = []
 
     def __init__(self, **_kwargs):
         pass
@@ -26,13 +26,12 @@ class _AsyncClient:
     async def __aexit__(self, *_args):
         return None
 
-    async def get(self, url: str):
-        self.requests.append(url)
-        event_id = url.rsplit("/", 1)[-1]
-        return _Response(200, {"id": event_id, "status": "succeeded"})
+    async def post(self, url: str, json: dict):
+        self.requests.append((url, sorted(json["event_ids"])))
+        return _Response(200, [{"id": event_id, "status": "succeeded"} for event_id in json["event_ids"]])
 
 
-def test_wait_for_terminal_events_uses_event_detail_endpoint(monkeypatch):
+def test_wait_for_terminal_events_uses_batch_status_endpoint(monkeypatch):
     _AsyncClient.requests = []
     monkeypatch.setattr(replay_harness.httpx, "AsyncClient", _AsyncClient)
 
@@ -48,7 +47,4 @@ def test_wait_for_terminal_events_uses_event_detail_endpoint(monkeypatch):
 
     assert {event.event_id for event in result} == {"event-1", "event-2"}
     assert {event.status for event in result} == {"succeeded"}
-    assert _AsyncClient.requests == [
-        "http://api.test/api/events/event-1",
-        "http://api.test/api/events/event-2",
-    ]
+    assert _AsyncClient.requests == [("http://api.test/api/events/status", ["event-1", "event-2"])]
